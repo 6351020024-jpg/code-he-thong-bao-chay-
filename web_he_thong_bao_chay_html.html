@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 Fire Alarm MQTT Dashboard</title>
+
+  <!-- Thư viện MQTT chạy trên trình duyệt -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: Arial, sans-serif;
+    }
+
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel2: #111827;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --safe: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --accent: #f97316;
+      --blue: #38bdf8;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    header {
+      padding: 22px 20px;
+      background: var(--panel2);
+      text-align: center;
+      border-bottom: 2px solid var(--danger);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    header h1 {
+      margin: 0;
+      color: var(--accent);
+      font-size: 32px;
+      letter-spacing: 1px;
+    }
+
+    header p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 17px;
+    }
+
+    .mqtt-status {
+      position: absolute;
+      right: 24px;
+      top: 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--danger);
+    }
+
+    .dot.online {
+      background: var(--safe);
+      box-shadow: 0 0 12px var(--safe);
+    }
+
+    .container {
+      padding: 30px 24px;
+      max-width: 1200px;
+      margin: auto;
+    }
+
+    .alarm-banner {
+      display: none;
+      padding: 22px;
+      background: #7f1d1d;
+      color: #fecaca;
+      border: 2px solid var(--danger);
+      border-radius: 14px;
+      text-align: center;
+      font-size: 22px;
+      font-weight: bold;
+      margin-bottom: 25px;
+      animation: alarmBlink 0.8s infinite alternate;
+    }
+
+    .alarm-banner.show {
+      display: block;
+    }
+
+    @keyframes alarmBlink {
+      from {
+        box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
+      }
+      to {
+        box-shadow: 0 0 28px rgba(239, 68, 68, 0.9);
+      }
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+      margin-bottom: 25px;
+    }
+
+    .card {
+      background: var(--panel);
+      padding: 24px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      text-align: center;
+      transition: 0.3s;
+      min-height: 165px;
+    }
+
+    .card.safe {
+      border-top: 6px solid var(--safe);
+    }
+
+    .card.warn {
+      border-top: 6px solid var(--warn);
+    }
+
+    .card.danger {
+      border-top: 6px solid var(--danger);
+      animation: cardDanger 0.7s infinite alternate;
+    }
+
+    @keyframes cardDanger {
+      from {
+        box-shadow: 0 0 5px rgba(239, 68, 68, 0.4);
+      }
+      to {
+        box-shadow: 0 0 25px rgba(239, 68, 68, 0.9);
+      }
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      color: #cbd5e1;
+      font-size: 18px;
+    }
+
+    .value {
+      font-size: 38px;
+      font-weight: bold;
+      color: white;
+      line-height: 1.1;
+    }
+
+    .unit {
+      color: var(--muted);
+      margin-top: 8px;
+      font-size: 16px;
+    }
+
+    .info-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+      margin-bottom: 25px;
+    }
+
+    .info-box {
+      background: var(--panel);
+      padding: 18px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 16px;
+    }
+
+    .info-box span {
+      display: block;
+      color: var(--blue);
+      font-weight: bold;
+      margin-top: 8px;
+      font-size: 18px;
+    }
+
+    .log-box {
+      background: var(--panel);
+      padding: 22px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+
+    .log-box h2 {
+      margin-top: 0;
+      color: var(--accent);
+    }
+
+    ul {
+      padding-left: 20px;
+      margin-bottom: 0;
+    }
+
+    li {
+      margin-bottom: 10px;
+      color: #e5e7eb;
+      line-height: 1.45;
+    }
+
+    .footer-note {
+      color: var(--muted);
+      text-align: center;
+      margin-top: 22px;
+      font-size: 13px;
+    }
+
+    @media (max-width: 900px) {
+      .grid,
+      .info-row {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .mqtt-status {
+        position: static;
+        justify-content: center;
+        margin: 14px auto 0;
+        width: fit-content;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .grid,
+      .info-row {
+        grid-template-columns: 1fr;
+      }
+
+      header h1 {
+        font-size: 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>🔥 ESP32 FIRE ALARM DASHBOARD</h1>
+    <p>Giám sát cháy từ xa qua MQTT</p>
+
+    <div class="mqtt-status">
+      <div class="dot" id="connDot"></div>
+      <span id="mqttStatus">MQTT: ĐANG KẾT NỐI...</span>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="alarmBanner" class="alarm-banner">
+      ⚠ CẢNH BÁO NGUY HIỂM ⚠
+      <br />
+      <span id="alarmReason">Đang chờ dữ liệu...</span>
+    </div>
+
+    <div class="grid">
+      <div class="card safe" id="tempCard">
+        <h2>🌡 Nhiệt độ</h2>
+        <div class="value" id="temperature">--</div>
+        <div class="unit">°C</div>
+      </div>
+
+      <div class="card safe" id="humiCard">
+        <h2>💧 Độ ẩm</h2>
+        <div class="value" id="humidity">--</div>
+        <div class="unit">%RH</div>
+      </div>
+
+      <div class="card safe" id="gasCard">
+        <h2>☁ Khí gas / khói</h2>
+        <div class="value" id="gasValue">--</div>
+        <div class="unit">ADC 0 - 4095</div>
+      </div>
+
+      <div class="card safe" id="flameCard">
+        <h2>🔥 Cảm biến lửa</h2>
+        <div class="value" id="flameDetected">--</div>
+        <div class="unit">Trạng thái</div>
+      </div>
+    </div>
+
+    <div class="info-row">
+      <div class="info-box">
+        ⏱ Uptime
+        <span id="uptime">--</span>
+      </div>
+
+      <div class="info-box">
+        📶 RSSI WiFi
+        <span id="rssi">--</span>
+      </div>
+
+      <div class="info-box">
+        🌐 IP ESP32
+        <span id="ip">--</span>
+      </div>
+
+      <div class="info-box">
+        🕒 Cập nhật lần cuối
+        <span id="lastUpdate">--</span>
+      </div>
+    </div>
+
+    <div class="log-box">
+      <h2>📋 Nhật ký cảnh báo</h2>
+      <ul id="logList">
+        <li>Đang chờ dữ liệu từ ESP32...</li>
+      </ul>
+    </div>
+
+    <div class="footer-note">
+      
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // CẤU HÌNH MQTT ẨN
+    // Muốn đổi broker hoặc topic thì sửa 3 dòng dưới đây.
+    // Topic phải giống với code ESP32.
+    // =========================================================
+    const MQTT_URL = "wss://broker.hivemq.com:8884/mqtt";
+    const STATUS_TOPIC = "esp32/firealarm/salzleron25/status";
+    const LOG_TOPIC = "esp32/firealarm/salzleron25/logs";
+
+    let client = null;
+
+    window.addEventListener("load", connectMQTT);
+
+    function connectMQTT() {
+      const clientId = "web_dashboard_" + Math.random().toString(16).substring(2, 10);
+
+      client = mqtt.connect(MQTT_URL, {
+        clientId: clientId,
+        clean: true,
+        connectTimeout: 5000,
+        reconnectPeriod: 2000
+      });
+
+      client.on("connect", function () {
+        setMqttStatus(true, "MQTT: ĐÃ KẾT NỐI");
+
+        client.subscribe(STATUS_TOPIC);
+        client.subscribe(LOG_TOPIC);
+      });
+
+      client.on("reconnect", function () {
+        setMqttStatus(false, "MQTT: ĐANG KẾT NỐI LẠI...");
+      });
+
+      client.on("error", function (error) {
+        console.log("Lỗi MQTT:", error);
+        setMqttStatus(false, "MQTT: LỖI KẾT NỐI");
+      });
+
+      client.on("close", function () {
+        setMqttStatus(false, "MQTT: MẤT KẾT NỐI");
+      });
+
+      client.on("message", function (topic, message) {
+        const text = message.toString();
+
+        if (topic === STATUS_TOPIC) {
+          handleStatusMessage(text);
+        }
+
+        if (topic === LOG_TOPIC) {
+          handleLogMessage(text);
+        }
+      });
+    }
+
+    function setMqttStatus(isOnline, text) {
+      const status = document.getElementById("mqttStatus");
+      const dot = document.getElementById("connDot");
+
+      status.textContent = text;
+
+      if (isOnline) {
+        dot.classList.add("online");
+      } else {
+        dot.classList.remove("online");
+      }
+    }
+
+    function handleStatusMessage(text) {
+      try {
+        const data = JSON.parse(text);
+
+        document.getElementById("temperature").textContent =
+          Number(data.temperature || 0).toFixed(1);
+
+        document.getElementById("humidity").textContent =
+          Number(data.humidity || 0).toFixed(1);
+
+        document.getElementById("gasValue").textContent =
+          data.gasValue ?? "--";
+
+        document.getElementById("flameDetected").textContent =
+          data.flameDetected ? "CÓ LỬA" : "KHÔNG";
+
+        document.getElementById("uptime").textContent =
+          data.uptime || "--";
+
+        document.getElementById("rssi").textContent =
+          data.rssi ? data.rssi + " dBm" : "--";
+
+        document.getElementById("ip").textContent =
+          data.ip || "--";
+
+        document.getElementById("lastUpdate").textContent =
+          getNowTime();
+
+        updateCardLevel("tempCard", data.level?.temp || "safe");
+        updateCardLevel("gasCard", data.level?.gas || "safe");
+        updateCardLevel("flameCard", data.level?.flame || "safe");
+        updateCardLevel("humiCard", "safe");
+
+        const alarmBanner = document.getElementById("alarmBanner");
+        const alarmReason = document.getElementById("alarmReason");
+
+        if (data.alarmActive) {
+          alarmBanner.classList.add("show");
+          alarmReason.textContent = data.alarmReason || "Phát hiện nguy hiểm!";
+          document.title = "🚨 CẢNH BÁO CHÁY";
+        } else {
+          alarmBanner.classList.remove("show");
+          alarmReason.textContent = "";
+          document.title = "ESP32 Fire Alarm MQTT Dashboard";
+        }
+
+      } catch (error) {
+        console.log("Lỗi đọc JSON status:", error);
+      }
+    }
+
+    function handleLogMessage(text) {
+      try {
+        const data = JSON.parse(text);
+        const logList = document.getElementById("logList");
+
+        logList.innerHTML = "";
+
+        if (!data.logs || data.logs.length === 0) {
+          logList.innerHTML = "<li>Chưa có cảnh báo nào.</li>";
+          return;
+        }
+
+        data.logs.slice().reverse().forEach(function (item) {
+          const li = document.createElement("li");
+          li.textContent = "[" + formatTime(item.ts) + "] " + item.msg;
+          logList.appendChild(li);
+        });
+
+      } catch (error) {
+        console.log("Lỗi đọc JSON logs:", error);
+      }
+    }
+
+    function updateCardLevel(cardId, level) {
+      const card = document.getElementById(cardId);
+
+      card.classList.remove("safe", "warn", "danger");
+
+      if (level === "danger") {
+        card.classList.add("danger");
+      } else if (level === "warn") {
+        card.classList.add("warn");
+      } else {
+        card.classList.add("safe");
+      }
+    }
+
+    function formatTime(seconds) {
+      seconds = Number(seconds || 0);
+
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = seconds % 60;
+
+      return String(h).padStart(2, "0") + ":" +
+             String(m).padStart(2, "0") + ":" +
+             String(s).padStart(2, "0");
+    }
+
+    function getNowTime() {
+      const d = new Date();
+
+      return String(d.getHours()).padStart(2, "0") + ":" +
+             String(d.getMinutes()).padStart(2, "0") + ":" +
+             String(d.getSeconds()).padStart(2, "0");
+    }
+  </script>
+</body>
+</html>
